@@ -1,0 +1,171 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8"/>
+<title>Remote Telestrator — Commentator</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+html,body{height:100%;margin:0;background:transparent;overflow:hidden;}
+#canv{position:absolute;top:0;left:0;width:100%;height:100%;z-index:1;pointer-events:auto;touch-action:none;cursor:crosshair;}
+#ui{position:fixed;top:8px;left:8px;background:rgba(0,0,0,0.55);color:#fff;padding:8px;border-radius:8px;font-family:system-ui;z-index:9999;backdrop-filter:blur(4px);}
+#ui input,#ui button{margin:4px;}
+#hint{font-size:12px;opacity:0.9;margin-top:6px;}
+.small{font-size:13px;padding:6px;}
+#preview{position:fixed;bottom:10px;right:10px;width:200px;border:2px solid #fff;z-index:9999;}
+</style>
+</head>
+<body>
+
+<canvas id="canv"></canvas>
+
+<div id="ui">
+  <div>
+    <label>Color <input id="color" type="color" value="#FF2B2B"></label>
+    <label>Size <input id="size" type="range" min="1" max="60" value="6"></label>
+    <button id="eraser" class="small">Eraser: Off</button>
+    <button id="undo" class="small">Undo</button>
+    <button id="redo" class="small">Redo</button>
+    <button id="clear" class="small">Clear</button>
+  </div>
+  <div id="hint">
+    Hotkeys: C=clear · E=eraser · Ctrl/Cmd+Z=undo · 1–5=size
+  </div>
+</div>
+
+<video id="preview" autoplay muted></video>
+
+<script>
+(async () => {
+  // --- 1️⃣ Screen Capture ---
+  try {
+      const screenStream = await navigator.mediaDevices.getDisplayMedia({ video: true });
+      const video = document.createElement('video');
+      video.srcObject = screenStream;
+      video.autoplay = true;
+      video.muted = true;
+      video.style.position = 'absolute';
+      video.style.top = '0';
+      video.style.left = '0';
+      video.style.width = '100%';
+      video.style.height = '100%';
+      video.style.zIndex = 0;
+      document.body.appendChild(video);
+  } catch(err) {
+      console.error("Screen capture failed:", err);
+      alert("Screen capture failed. Please allow screen access.");
+  }
+
+  // --- 2️⃣ Canvas Setup ---
+  const canv = document.getElementById('canv');
+  const ctx = canv.getContext('2d', { alpha:true });
+  let DPR = window.devicePixelRatio || 1;
+  canv.width = window.innerWidth * DPR;
+  canv.height = window.innerHeight * DPR;
+
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+
+  // --- 3️⃣ Drawing State ---
+  let penColor = "#FF2B2B", penSize = 6, isEraser = false, drawing = false, currentPoints = [], strokeId = 1;
+  let localStrokes = [], localRedo = [];
+
+  // --- 4️⃣ UI Elements ---
+  const colorInput = document.getElementById('color');
+  const sizeInput = document.getElementById('size');
+  const eraserBtn = document.getElementById('eraser');
+  const undoBtn = document.getElementById('undo');
+  const redoBtn = document.getElementById('redo');
+  const clearBtn = document.getElementById('clear');
+
+  colorInput.addEventListener('input', e => penColor = e.target.value);
+  sizeInput.addEventListener('input', e => penSize = Number(e.target.value));
+  eraserBtn.addEventListener('click', () => { isEraser = !isEraser; eraserBtn.textContent = "Eraser: " + (isEraser ? "On" : "Off"); });
+  undoBtn.addEventListener('click', undo);
+  redoBtn.addEventListener('click', redo);
+  clearBtn.addEventListener('click', clearCanvas);
+
+  function norm(x,y){ return {x:x/window.innerWidth, y:y/window.innerHeight}; }
+  function denorm(p){ return {x:p.x*canv.width, y:p.y*canv.height}; }
+
+  function drawSegment(a,b,color,size,eraser){ 
+      if(!a||!b) return; 
+      const A = denorm(a), B = denorm(b); 
+      ctx.save(); 
+      ctx.strokeStyle = color; 
+      ctx.lineWidth = size*DPR; 
+      ctx.lineCap = 'round'; 
+      ctx.lineJoin = 'round'; 
+      ctx.globalCompositeOperation = eraser ? 'destination-out' : 'source-over'; 
+      ctx.beginPath(); 
+      ctx.moveTo(A.x,A.y); 
+      ctx.lineTo(B.x,B.y); 
+      ctx.stroke(); 
+      ctx.restore();
+  }
+
+  function drawDot(p,size,eraser,color){ 
+      ctx.save(); 
+      ctx.globalCompositeOperation = eraser ? 'destination-out' : 'source-over'; 
+      ctx.beginPath(); 
+      ctx.arc(p.x*canv.width,p.y*canv.height,size*DPR/2,0,Math.PI*2); 
+      ctx.fillStyle=color; 
+      ctx.fill(); 
+      ctx.restore(); 
+  }
+
+  function redrawAll(){ 
+      ctx.clearRect(0,0,canv.width,canv.height); 
+      for(const s of localStrokes){ 
+          if(s.path.length===1) drawDot(s.path[0],s.size,s.eraser,s.color);
+          else for(let i=1;i<s.path.length;i++) drawSegment(s.path[i-1],s.path[i],s.color,s.size,s.eraser);
+      } 
+  }
+
+  // --- 5️⃣ Canvas Pointer Events ---
+  canv.addEventListener('pointerdown', ev=>{
+      ev.preventDefault(); 
+      drawing = true; 
+      canv.setPointerCapture(ev.pointerId); 
+      const p = norm(ev.clientX,ev.clientY); 
+      currentPoints = [p];
+  });
+  canv.addEventListener('pointermove', ev=>{
+      if(!drawing) return;
+      const p = norm(ev.clientX,ev.clientY); 
+      const prev = currentPoints[currentPoints.length-1]; 
+      currentPoints.push(p);
+      drawSegment(prev,p,penColor,penSize,isEraser);
+  });
+  canv.addEventListener('pointerup', ev=>{
+      if(!drawing) return;
+      drawing=false; 
+      canv.releasePointerCapture(ev.pointerId);
+      localStrokes.push({id:strokeId++, path:currentPoints.slice(), color:penColor, size:penSize, eraser:isEraser});
+      currentPoints=[];
+      localRedo=[];
+  });
+  canv.addEventListener('pointercancel', ()=>{drawing=false; currentPoints=[];});
+
+  // --- 6️⃣ Undo/Redo/Clear ---
+  function undo(){ if(localStrokes.length){ localRedo.push(localStrokes.pop()); redrawAll(); } }
+  function redo(){ if(localRedo.length){ localStrokes.push(localRedo.pop()); redrawAll(); } }
+  function clearCanvas(){ localStrokes=[]; localRedo=[]; redrawAll(); }
+
+  // --- 7️⃣ Hotkeys ---
+  window.addEventListener('keydown', e=>{
+      if((e.ctrlKey||e.metaKey) && e.key.toLowerCase()==='z'){ e.preventDefault(); undo(); }
+      else if(e.key.toLowerCase()==='c') clearCanvas();
+      else if(e.key.toLowerCase()==='e'){ isEraser = !isEraser; eraserBtn.textContent="Eraser: "+(isEraser?"On":"Off"); }
+      else if(['1','2','3','4','5'].includes(e.key)){ const map={'1':4,'2':8,'3':14,'4':22,'5':38}; penSize=map[e.key]; sizeInput.value=penSize; }
+  });
+
+  // --- 8️⃣ Canvas Capture for VDO.Ninja ---
+  const preview = document.getElementById('preview');
+  const stream = canv.captureStream(30); // 30 FPS
+  preview.srcObject = stream;
+
+  // Commentator can select this canvas stream in VDO.Ninja as their camera
+})();
+</script>
+</body>
+</html>

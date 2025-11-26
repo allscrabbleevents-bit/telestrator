@@ -1,0 +1,94 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8"/>
+<title>Remote Telestrator Viewer</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+html,body{height:100%;margin:0;background:transparent;overflow:hidden;}
+canvas{display:block;width:100%;height:100%;}
+</style>
+</head>
+<body>
+<canvas id="canv"></canvas>
+<script>
+(() => {
+const WS_SERVER="wss://YOUR_SERVER_DOMAIN:8765"; // same as telestrator
+const canv=document.getElementById('canv'); const ctx=canv.getContext('2d',{alpha:true});
+let DPR=window.devicePixelRatio||1; canv.width=window.innerWidth*DPR; canv.height=window.innerHeight*DPR; canv.style.width=window.innerWidth+'px'; canv.style.height=window.innerHeight+'px';
+window.addEventListener('resize',()=>{canv.width=window.innerWidth*DPR;canv.height=window.innerHeight*DPR;canv.style.width=window.innerWidth+'px';canv.style.height=window.innerHeight+'px'; redrawAll(); });
+
+let strokes=[], redoStack=[], live=new Map();
+
+const ws=new WebSocket(WS_SERVER);
+ws.onopen=()=>console.log("Viewer connected to WS server");
+ws.onmessage=ev=>{ let msg; try{msg=JSON.parse(ev.data);}catch(e){return;} handleObject(msg); };
+ws.onerror=e=>console.error("WS error",e);
+
+function handleObject(obj){if(!obj||!obj.type)return;
+if(obj.type==='point') applyPoint(obj);
+else if(obj.type==='stroke') applyStroke(obj);
+else if(obj.type==='clear'){strokes=[];redoStack=[];live.clear(); redrawAll();}
+else if(obj.type==='undo'){if(strokes.length)redoStack.push(strokes.pop()); redrawAll();}
+else if(obj.type==='redo'){if(redoStack.length)strokes.push(redoStack.pop()); redrawAll();}
+}
+
+function applyPoint(msg){const id=msg.strokeId??('s'+Math.random()); if(!live.has(id)) live.set(id,{id,path:[],color:msg.color,size:msg.size,eraser:msg.eraser}); const s=live.get(id); s.path.push({x:msg.x,y:msg.y}); const L=s.path.length;if(L===1) drawDot(denorm(s.path[0]),s.size,s.eraser,s.color); else{const a=denorm(s.path[L-2]),b=denorm(s.path[L-1]); drawSegment(a,b,s.color,s.size,s.eraser);}}
+function applyStroke(msg){const id=msg.strokeId??('s'+Date.now()); let stroke={id,path:msg.path||[],color:msg.color,size:msg.size,eraser:msg.eraser}; if(live.has(id)&&(!stroke.path||stroke.path.length===0)){stroke.path=live.get(id).path.slice(); live.delete(id);} strokes.push(stroke); redrawAll(); }
+
+function denorm(pt){return{x:pt.x*canv.width,y:pt.y*canv.height};}
+function drawSegment(a,b,color,size,eraser){ctx.save();ctx.lineCap='round';ctx.lineJoin='round';ctx.lineWidth=(size||4)*DPR;if(eraser)ctx.globalCompositeOperation='destination-out';else ctx.globalCompositeOperation='source-over';ctx.strokeStyle=color||'#ff0000';ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke();ctx.restore();}
+function drawDot(p,size,eraser,color){ctx.save();if(eraser)ctx.globalCompositeOperation='destination-out';ctx.beginPath();ctx.arc(p.x,p.y,(size||4)*DPR/2,0,Math.PI*2);ctx.fillStyle=color||'#ff0000';ctx.fill();ctx.restore();}
+function drawFullStroke(s){if(!s||!s.path||s.path.length===0)return;ctx.save();ctx.lineCap='round';ctx.lineJoin='round';ctx.lineWidth=(s.size||4)*DPR;if(s.eraser)ctx.globalCompositeOperation='destination-out';else ctx.globalCompositeOperation='source-over';ctx.strokeStyle=s.color||'#ff0000';ctx.beginPath(); const p0=denorm(s.path[0]); ctx.moveTo(p0.x,p0.y); for(let i=1;i<s.path.length;i++){const p=denorm(s.path[i]); ctx.lineTo(p.x,p.y);} ctx.stroke(); ctx.restore();}
+function redrawAll(){ctx.clearRect(0,0,canv.width,canv.height);for(const s of strokes) drawFullStroke(s);}
+})();
+</script>
+</body>
+</html>
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8"/>
+<title>Remote Telestrator Viewer</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+html,body{height:100%;margin:0;background:transparent;overflow:hidden;}
+canvas{display:block;width:100%;height:100%;}
+</style>
+</head>
+<body>
+<canvas id="canv"></canvas>
+<script>
+(() => {
+const WS_SERVER="wss://YOUR_SERVER_DOMAIN:8765"; // same as telestrator
+const canv=document.getElementById('canv'); const ctx=canv.getContext('2d',{alpha:true});
+let DPR=window.devicePixelRatio||1; canv.width=window.innerWidth*DPR; canv.height=window.innerHeight*DPR; canv.style.width=window.innerWidth+'px'; canv.style.height=window.innerHeight+'px';
+window.addEventListener('resize',()=>{canv.width=window.innerWidth*DPR;canv.height=window.innerHeight*DPR;canv.style.width=window.innerWidth+'px';canv.style.height=window.innerHeight+'px'; redrawAll(); });
+
+let strokes=[], redoStack=[], live=new Map();
+
+const ws=new WebSocket(WS_SERVER);
+ws.onopen=()=>console.log("Viewer connected to WS server");
+ws.onmessage=ev=>{ let msg; try{msg=JSON.parse(ev.data);}catch(e){return;} handleObject(msg); };
+ws.onerror=e=>console.error("WS error",e);
+
+function handleObject(obj){if(!obj||!obj.type)return;
+if(obj.type==='point') applyPoint(obj);
+else if(obj.type==='stroke') applyStroke(obj);
+else if(obj.type==='clear'){strokes=[];redoStack=[];live.clear(); redrawAll();}
+else if(obj.type==='undo'){if(strokes.length)redoStack.push(strokes.pop()); redrawAll();}
+else if(obj.type==='redo'){if(redoStack.length)strokes.push(redoStack.pop()); redrawAll();}
+}
+
+function applyPoint(msg){const id=msg.strokeId??('s'+Math.random()); if(!live.has(id)) live.set(id,{id,path:[],color:msg.color,size:msg.size,eraser:msg.eraser}); const s=live.get(id); s.path.push({x:msg.x,y:msg.y}); const L=s.path.length;if(L===1) drawDot(denorm(s.path[0]),s.size,s.eraser,s.color); else{const a=denorm(s.path[L-2]),b=denorm(s.path[L-1]); drawSegment(a,b,s.color,s.size,s.eraser);}}
+function applyStroke(msg){const id=msg.strokeId??('s'+Date.now()); let stroke={id,path:msg.path||[],color:msg.color,size:msg.size,eraser:msg.eraser}; if(live.has(id)&&(!stroke.path||stroke.path.length===0)){stroke.path=live.get(id).path.slice(); live.delete(id);} strokes.push(stroke); redrawAll(); }
+
+function denorm(pt){return{x:pt.x*canv.width,y:pt.y*canv.height};}
+function drawSegment(a,b,color,size,eraser){ctx.save();ctx.lineCap='round';ctx.lineJoin='round';ctx.lineWidth=(size||4)*DPR;if(eraser)ctx.globalCompositeOperation='destination-out';else ctx.globalCompositeOperation='source-over';ctx.strokeStyle=color||'#ff0000';ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke();ctx.restore();}
+function drawDot(p,size,eraser,color){ctx.save();if(eraser)ctx.globalCompositeOperation='destination-out';ctx.beginPath();ctx.arc(p.x,p.y,(size||4)*DPR/2,0,Math.PI*2);ctx.fillStyle=color||'#ff0000';ctx.fill();ctx.restore();}
+function drawFullStroke(s){if(!s||!s.path||s.path.length===0)return;ctx.save();ctx.lineCap='round';ctx.lineJoin='round';ctx.lineWidth=(s.size||4)*DPR;if(s.eraser)ctx.globalCompositeOperation='destination-out';else ctx.globalCompositeOperation='source-over';ctx.strokeStyle=s.color||'#ff0000';ctx.beginPath(); const p0=denorm(s.path[0]); ctx.moveTo(p0.x,p0.y); for(let i=1;i<s.path.length;i++){const p=denorm(s.path[i]); ctx.lineTo(p.x,p.y);} ctx.stroke(); ctx.restore();}
+function redrawAll(){ctx.clearRect(0,0,canv.width,canv.height);for(const s of strokes) drawFullStroke(s);}
+})();
+</script>
+</body>
+</html>
